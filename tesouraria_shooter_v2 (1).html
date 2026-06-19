@@ -1,0 +1,721 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Tesouraria Shooter v2 — Nordeste Distribuidora</title>
+<style>
+*{box-sizing:border-box;margin:0;padding:0;}
+html,body{height:100%;width:100%;overflow:hidden;}
+body{font-family:'Courier New',monospace;background:#000508;color:#e0f0ff;height:100vh;}
+
+#bgCanvas{position:fixed;inset:0;z-index:0;pointer-events:none;}
+#scanlines{position:fixed;inset:0;z-index:1;pointer-events:none;
+  background:repeating-linear-gradient(0deg,transparent,transparent 3px,#00000014 3px,#00000014 4px);}
+#vignette{position:fixed;inset:0;z-index:2;pointer-events:none;
+  background:radial-gradient(ellipse at center,transparent 40%,#000c 100%);}
+#flash{position:fixed;inset:0;z-index:3;pointer-events:none;opacity:0;transition:opacity .08s;}
+#screen-alert{position:fixed;inset:0;z-index:4;pointer-events:none;opacity:0;
+  border:4px solid #ff4444;box-shadow:inset 0 0 80px #ff444422;transition:opacity .3s;}
+#screen-alert.show{opacity:1;animation:alertp .7s infinite;}
+@keyframes alertp{0%,100%{border-color:#ff444466}50%{border-color:#ff4444}}
+
+/* HUD */
+#hdr{position:relative;z-index:10;display:flex;align-items:center;justify-content:space-between;
+  padding:10px 22px;background:linear-gradient(90deg,#000d1af0,#001428f0,#000d1af0);
+  border-bottom:1px solid #00aaff33;flex-wrap:wrap;gap:6px;}
+.logo{font-size:16px;font-weight:700;color:#00ddff;letter-spacing:3px;text-transform:uppercase;
+  text-shadow:0 0 10px #00ddff66;}
+.logo span{color:#ff6b35;text-shadow:0 0 10px #ff6b3566;}
+#stats{display:flex;gap:0;align-items:center;}
+.sep{width:1px;height:30px;background:#00aaff22;margin:0 14px;}
+.stat{text-align:center;}
+.stat .lbl{font-size:9px;letter-spacing:1.5px;color:#3a6a8a;text-transform:uppercase;}
+.stat .val{font-size:22px;font-weight:900;line-height:1;}
+#sv{color:#00ff88;text-shadow:0 0 8px #00ff8855;}
+#ev{color:#ff4444;text-shadow:0 0 8px #ff444455;}
+#pv{color:#ffcc00;text-shadow:0 0 8px #ffcc0055;}
+#tv{font-size:24px;font-weight:900;color:#00ddff;letter-spacing:3px;text-shadow:0 0 12px #00ddffaa;}
+#tv.urgente{color:#ff4444;text-shadow:0 0 20px #ff4444;animation:tpulse .5s infinite;}
+@keyframes tpulse{0%,100%{transform:scale(1)}50%{transform:scale(1.06)}}
+#tbar-wrap{width:100px;height:3px;background:#001428;border-radius:2px;margin-top:3px;overflow:hidden;}
+#tbar{height:100%;width:100%;background:linear-gradient(90deg,#00ddff,#00ff88);border-radius:2px;transition:width .9s linear,background .5s;}
+
+/* velocidade HUD */
+#vel-wrap{display:flex;flex-direction:column;align-items:center;}
+#vel-lbl{font-size:8px;letter-spacing:1.5px;color:#3a6a8a;text-transform:uppercase;margin-bottom:2px;}
+#vel-bar-wrap{width:80px;height:6px;background:#001020;border-radius:3px;overflow:hidden;}
+#vel-bar{height:100%;width:10%;background:linear-gradient(90deg,#00aaff,#ffcc00,#ff4444);border-radius:3px;transition:width .5s;}
+
+/* ARENA */
+#arena{position:relative;z-index:10;width:100%;height:calc(100vh - 62px);overflow:hidden;}
+.trilho{position:absolute;top:0;bottom:0;border-right:1px solid #00aaff08;}
+
+/* ITENS — todos azul neutro */
+.item{position:absolute;border-radius:14px;padding:16px 18px;text-align:center;
+  cursor:pointer;z-index:20;user-select:none;
+  background:linear-gradient(145deg,#001e3c,#002a50);
+  border:2px solid #00aaff55;color:#b8d8f0;
+  box-shadow:0 0 18px #00aaff18,inset 0 1px 0 #00aaff22;
+  min-width:170px;transition:box-shadow .1s,border-color .1s;}
+.item:hover{border-color:#00aaff99;box-shadow:0 0 30px #00aaff44;}
+.item:active{transform:scale(.96);}
+.item .iicone{font-size:52px;margin-bottom:10px;display:block;}
+.item .idesc{font-size:18px;font-weight:700;line-height:1.35;margin-bottom:8px;color:#d0e8ff;}
+.item .ival{font-size:26px;font-weight:900;font-family:'Courier New',monospace;color:#7ec8e3;}
+
+/* animações */
+.item.hit-ok{animation:hitok .35s forwards;}
+@keyframes hitok{0%{opacity:1;transform:scale(1)}40%{transform:scale(1.25)}100%{opacity:0;transform:scale(.4) rotate(15deg);}}
+.item.hit-err{animation:hierr .4s forwards;}
+@keyframes hierr{0%{opacity:1}30%{transform:scale(1.1) rotate(-6deg)}100%{opacity:0;transform:scale(.5);}}
+.item.passou{animation:passou .3s forwards;}
+@keyframes passou{to{opacity:0;transform:translateY(30px) scale(.9);}}
+
+/* faíscas */
+.spark{position:fixed;pointer-events:none;z-index:900;border-radius:50%;animation:spark linear forwards;}
+@keyframes spark{0%{opacity:1;transform:translate(0,0) scale(1)}100%{opacity:0;transform:translate(var(--tx),var(--ty)) scale(0)}}
+
+/* FEEDBACK */
+#fb{position:fixed;top:36%;left:50%;transform:translate(-50%,-50%);
+  font-size:20px;font-weight:900;padding:14px 30px;border-radius:12px;
+  pointer-events:none;opacity:0;z-index:999;text-align:center;
+  letter-spacing:1px;max-width:340px;line-height:1.5;font-family:'Courier New',monospace;}
+#fb.show.ok{opacity:1;background:#001a00dd;color:#00ff88;border:2px solid #00ff88;box-shadow:0 0 40px #00ff8877;}
+#fb.show.err{opacity:1;background:#1a0000dd;color:#ff4444;border:2px solid #ff4444;box-shadow:0 0 40px #ff444477;}
+#fb.show.pass{opacity:1;background:#001428dd;color:#00aaff;border:2px solid #00aaff;}
+
+/* OVERLAY */
+#overlay{position:fixed;inset:0;background:#000508f8;z-index:500;
+  display:flex;align-items:center;justify-content:center;flex-direction:column;
+  gap:12px;text-align:center;padding:20px;}
+#overlay h1{font-size:42px;font-weight:900;color:#00ddff;letter-spacing:4px;
+  text-transform:uppercase;text-shadow:0 0 20px #00ddffaa;}
+#overlay h1 span{color:#ff6b35;}
+.sub{font-size:20px;color:#4a9aaa;max-width:600px;line-height:1.9;}
+.regras{background:#00090f;border:1px solid #00aaff18;border-radius:10px;
+  padding:16px 22px;max-width:600px;text-align:left;}
+.regras li{font-size:18px;color:#6aaacc;margin-bottom:8px;list-style:none;}
+.regras li::before{content:'▸ ';color:#ffcc00;}
+#btn-start{background:linear-gradient(90deg,#004488,#0088cc);color:#00ddff;
+  border:1px solid #0088ff55;border-radius:8px;padding:16px 42px;font-size:22px;
+  font-weight:900;cursor:pointer;letter-spacing:3px;text-transform:uppercase;
+  font-family:'Courier New',monospace;box-shadow:0 0 28px #0088ff44;margin-top:4px;
+  text-shadow:0 0 10px #00ddff;}
+#btn-start:hover{background:linear-gradient(90deg,#005599,#00aaee);}
+#resultado{font-size:12px;color:#3a6a8a;max-width:420px;line-height:1.7;}
+#resultado strong{color:#ffcc00;font-size:20px;text-shadow:0 0 10px #ffcc0055;}
+#resultado .det{font-size:10px;color:#1a3a5a;margin-top:5px;}
+</style>
+</head>
+<body>
+
+<canvas id="bgCanvas"></canvas>
+<div id="scanlines"></div>
+<div id="vignette"></div>
+<div id="flash"></div>
+<div id="screen-alert"></div>
+
+<div id="hdr">
+  <div class="logo">Tesouraria <span>Shooter</span> <span style="font-size:10px;color:#00aaff44;letter-spacing:1px">v2</span></div>
+  <div id="stats">
+    <div class="stat"><div class="lbl">Neutralizados</div><div class="val" id="sv">0</div></div>
+    <div class="sep"></div>
+    <div class="stat"><div class="lbl">Erros</div><div class="val" id="ev">0/3</div></div>
+    <div class="sep"></div>
+    <div class="stat"><div class="lbl">Pontos</div><div class="val" id="pv">0</div></div>
+    <div class="sep"></div>
+    <div id="vel-wrap">
+      <div id="vel-lbl">Velocidade</div>
+      <div id="vel-bar-wrap"><div id="vel-bar"></div></div>
+    </div>
+    <div class="sep"></div>
+    <div style="text-align:center">
+      <div class="stat"><div class="lbl">Tempo</div><div class="val" id="tv">2:30</div></div>
+      <div id="tbar-wrap"><div id="tbar"></div></div>
+    </div>
+  </div>
+</div>
+
+<div id="arena"></div>
+<div id="fb"></div>
+
+<div id="overlay">
+  <h1>Tesouraria <span>Shooter</span></h1>
+  <div class="sub">
+    Analista da <strong style="color:#00ddff">Nordeste Distribuidora Ltda.</strong><br>
+    Itens descem pela tela. Leia cada um e <strong style="color:#ffcc00">atire apenas nos indevidos!</strong><br>
+    Os legítimos somem sozinhos ao chegar à base — foram pagos.
+  </div>
+  <ul class="regras">
+    <li>No Quest: aponte o laser no item e aperte o gatilho para atirar</li>
+    <li>Indevido neutralizado: +15 pts ✓</li>
+    <li>Atirou num legítimo: −1 erro (bloqueou pagamento correto!)</li>
+    <li>Indevido chegou à base sem ser neutralizado: −1 erro</li>
+    <li>3 erros = fim · 2 min e 30 seg · velocidade aumenta com o tempo</li>
+  </ul>
+  <button id="btn-start" onclick="iniciar()">▶ INICIAR MISSÃO</button>
+  <div id="resultado"></div>
+</div>
+
+<script>
+/* ══════════════════════════════════════
+   60 ITENS ÚNICOS — 30 indevidos + 30 legítimos
+══════════════════════════════════════ */
+const INDEVIDOS = [
+  {icone:"🚫",desc:"NF duplicada — Distribel Ltda.",val:"R$ 1.250"},
+  {icone:"⛔",desc:"DARF PIS/COFINS já recolhido",val:"R$ 680"},
+  {icone:"🔴",desc:"Fornecedor sem cadastro ativo",val:"R$ 1.100"},
+  {icone:"📛",desc:"NF sem assinatura do fiscal",val:"R$ 2.300"},
+  {icone:"💀",desc:"Boleto vencido há 3 anos",val:"R$ 450"},
+  {icone:"🛑",desc:"Multa aplicada sem notificação",val:"R$ 340"},
+  {icone:"❌",desc:"Serviço não contratado — TI",val:"R$ 890"},
+  {icone:"⚠️",desc:"Taxa bancária não autorizada",val:"R$ 180"},
+  {icone:"🔺",desc:"CNPJ do emitente divergente",val:"R$ 630"},
+  {icone:"🚨",desc:"Cobrança em duplicidade — frete",val:"R$ 760"},
+  {icone:"💣",desc:"Juros acima do contrato — 8%",val:"R$ 920"},
+  {icone:"🔒",desc:"Contrato de TI rescindido em maio",val:"R$ 1.400"},
+  {icone:"📵",desc:"Multa rescisória — cláusula abusiva",val:"R$ 560"},
+  {icone:"🧾",desc:"NF com data retroativa de 8 meses",val:"R$ 3.200"},
+  {icone:"🪤",desc:"Reembolso de despesa já processado",val:"R$ 410"},
+  {icone:"🔁",desc:"Pagamento de aluguel em duplicidade",val:"R$ 4.500"},
+  {icone:"🕳️",desc:"INSS já retido na fonte",val:"R$ 1.260"},
+  {icone:"🃏",desc:"NF de empresa fantasma",val:"R$ 2.800"},
+  {icone:"🪄",desc:"Desconto não autorizado pela diretoria",val:"R$ 500"},
+  {icone:"📉",desc:"Juros de mora cobrados indevidamente",val:"R$ 330"},
+  {icone:"🎭",desc:"Serviço de consultoria sem contrato",val:"R$ 4.200"},
+  {icone:"🏴",desc:"Seguro cancelado — cobrança mantida",val:"R$ 870"},
+  {icone:"🧨",desc:"Cobrança de rescisão já quitada",val:"R$ 1.050"},
+  {icone:"🪦",desc:"Fornecedor com CNPJ cancelado na RF",val:"R$ 980"},
+  {icone:"🔓",desc:"Acesso indevido a conta — estorno",val:"R$ 2.100"},
+  {icone:"📬",desc:"Boleto sem código de barras válido",val:"R$ 730"},
+  {icone:"🎪",desc:"Evento corporativo não aprovado",val:"R$ 6.500"},
+  {icone:"🪝",desc:"Taxa de cadastro — não contratada",val:"R$ 290"},
+  {icone:"🏚️",desc:"Aluguel de imóvel já desocupado",val:"R$ 3.800"},
+  {icone:"🎯",desc:"Propaganda sem aprovação da diretoria",val:"R$ 1.700"},
+];
+
+const LEGITIMOS = [
+  {icone:"📦",desc:"NF 1042 — Distribel Ltda.",val:"R$ 1.250"},
+  {icone:"🏠",desc:"Aluguel galpão principal — julho",val:"R$ 4.500"},
+  {icone:"⚡",desc:"Energia elétrica — competência julho",val:"R$ 1.820"},
+  {icone:"👥",desc:"Folha de pagamento — julho/2025",val:"R$ 28.000"},
+  {icone:"📋",desc:"DARF PIS/COFINS — vencimento hoje",val:"R$ 680"},
+  {icone:"🚚",desc:"NF 0988 — Logística SP Ltda.",val:"R$ 760"},
+  {icone:"🏦",desc:"Parcela BNDES — julho/2025",val:"R$ 1.800"},
+  {icone:"📱",desc:"Telefonia corporativa — plano empresarial",val:"R$ 290"},
+  {icone:"🔧",desc:"Manutenção preventiva — OS 441",val:"R$ 540"},
+  {icone:"📦",desc:"NF 2201 — Embalagens Nordeste",val:"R$ 920"},
+  {icone:"🌊",desc:"Água e saneamento — julho",val:"R$ 185"},
+  {icone:"🔐",desc:"Seguro da frota — apólice vigente",val:"R$ 1.100"},
+  {icone:"🖨️",desc:"Locação copiadora — contrato mensal",val:"R$ 320"},
+  {icone:"🏥",desc:"Plano de saúde coletivo — julho",val:"R$ 3.600"},
+  {icone:"📊",desc:"Licença ERP — renovação anual",val:"R$ 890"},
+  {icone:"🚗",desc:"IPVA frota — 3ª parcela julho",val:"R$ 740"},
+  {icone:"🧹",desc:"Serviço de limpeza — contrato ativo",val:"R$ 480"},
+  {icone:"📮",desc:"Correios — franquia corporativa",val:"R$ 220"},
+  {icone:"🍽️",desc:"Vale-refeição — competência julho",val:"R$ 4.800"},
+  {icone:"⛽",desc:"Abastecimento frota — NF 3301",val:"R$ 1.640"},
+  {icone:"📚",desc:"Treinamento NR-35 — equipe técnica",val:"R$ 1.200"},
+  {icone:"🖥️",desc:"Manutenção servidor — contrato TI",val:"R$ 860"},
+  {icone:"🔑",desc:"Monitoramento alarme — julho",val:"R$ 195"},
+  {icone:"📡",desc:"Link de internet — plano corporativo",val:"R$ 430"},
+  {icone:"🧯",desc:"Recarga extintores — laudo vigente",val:"R$ 310"},
+  {icone:"🏋️",desc:"Ginástica laboral — contrato ativo",val:"R$ 280"},
+  {icone:"🚌",desc:"Vale-transporte — competência julho",val:"R$ 2.100"},
+  {icone:"🧴",desc:"Materiais de limpeza — NF 0774",val:"R$ 390"},
+  {icone:"📰",desc:"Assinatura jornal corporativo",val:"R$ 120"},
+  {icone:"🏗️",desc:"Manutenção civil — OS 112 aprovada",val:"R$ 3.400"},
+];
+
+/* ══ CANVAS BG ══ */
+const canvas=document.getElementById('bgCanvas');
+const ctx2=canvas.getContext('2d');
+let bgTime=0,streams=[];
+function resizeCanvas(){canvas.width=innerWidth;canvas.height=innerHeight;initStreams();}
+function initStreams(){
+  streams=[];
+  const cols=Math.floor(canvas.width/22);
+  for(let i=0;i<cols;i++){
+    if(Math.random()>.55) continue;
+    streams.push({x:i*22+11,y:Math.random()*canvas.height,
+      speed:.5+Math.random()*.7,len:Math.floor(Math.random()*10)+3,
+      alpha:.04+Math.random()*.07});
+  }
+}
+resizeCanvas();
+window.addEventListener('resize',resizeCanvas);
+const CHARS='ACPNL$%±∑₹R✓✗01DEBIT';
+function drawBg(){
+  ctx2.clearRect(0,0,canvas.width,canvas.height);
+  const g=ctx2.createRadialGradient(canvas.width*.5,canvas.height*.4,0,canvas.width*.5,canvas.height*.5,canvas.width*.7);
+  g.addColorStop(0,'#001428');g.addColorStop(.6,'#000a18');g.addColorStop(1,'#000508');
+  ctx2.fillStyle=g;ctx2.fillRect(0,0,canvas.width,canvas.height);
+  ctx2.font='12px Courier New';
+  streams.forEach(s=>{
+    s.y+=s.speed;if(s.y>canvas.height+s.len*14) s.y=-s.len*14;
+    for(let i=0;i<s.len;i++){
+      const py=s.y-i*14;if(py<0||py>canvas.height) continue;
+      ctx2.globalAlpha=s.alpha*(1-i/s.len)*(i===0?2.5:1);
+      ctx2.fillStyle=i===0?'#88eedd':'#00aaff';
+      ctx2.fillText(CHARS[Math.floor(Math.random()*CHARS.length)],s.x,py);
+    }
+  });
+  ctx2.globalAlpha=1;
+  bgTime++;requestAnimationFrame(drawBg);
+}
+drawBg();
+
+/* ══════════════════════════════════════
+   AUDIO ENGINE COMPLETA
+══════════════════════════════════════ */
+let ac=null;
+let musicMaster=null, musicNodes=[], musicRunning=false;
+
+function getAC(){
+  if(!ac) ac=new(window.AudioContext||window.webkitAudioContext)();
+  return ac;
+}
+
+/* ── TRILHA SONORA ── */
+function startMusic(){
+  try{
+    if(musicRunning) return;
+    const a=getAC();
+    musicRunning=true;
+
+    // Master gain
+    musicMaster=a.createGain();
+    musicMaster.gain.value=0;
+    musicMaster.connect(a.destination);
+    // Fade in
+    musicMaster.gain.linearRampToValueAtTime(0.18,a.currentTime+2);
+
+    // ── CAMADA 1: Baixo pulsante (sub bass) ──
+    const bassOsc=a.createOscillator();
+    const bassGain=a.createGain();
+    bassOsc.type='sawtooth';
+    bassOsc.frequency.value=55;
+    bassGain.gain.value=0.35;
+    bassOsc.connect(bassGain);bassGain.connect(musicMaster);
+    bassOsc.start();
+    musicNodes.push(bassOsc);
+
+    // Filtro no baixo para ficar mais limpo
+    const bassFilter=a.createBiquadFilter();
+    bassFilter.type='lowpass';bassFilter.frequency.value=120;
+    bassGain.disconnect();bassGain.connect(bassFilter);bassFilter.connect(musicMaster);
+
+    // ── CAMADA 2: Pad harmônico ──
+    [[110,.12],[165,.06],[220,.04]].forEach(([freq,vol])=>{
+      const o=a.createOscillator(),g=a.createGain();
+      o.type='sine';o.frequency.value=freq;
+      // LFO de tremolo
+      const lfo=a.createOscillator(),lg=a.createGain();
+      lfo.frequency.value=0.4+Math.random()*0.2;
+      lg.gain.value=vol*0.3;
+      lfo.connect(lg);lg.connect(g.gain);lfo.start();
+      g.gain.value=vol;
+      o.connect(g);g.connect(musicMaster);o.start();
+      musicNodes.push(o,lfo);
+    });
+
+    // ── CAMADA 3: Arpejo eletrônico ──
+    const arpNotes=[220,277,330,370,440,370,330,277];
+    let arpIdx=0;
+    const arpOsc=a.createOscillator();
+    const arpGain=a.createGain();
+    const arpFilter=a.createBiquadFilter();
+    arpOsc.type='square';
+    arpFilter.type='bandpass';arpFilter.frequency.value=800;arpFilter.Q.value=2;
+    arpGain.gain.value=0;
+    arpOsc.connect(arpFilter);arpFilter.connect(arpGain);arpGain.connect(musicMaster);
+    arpOsc.start();
+    musicNodes.push(arpOsc);
+
+    function arpStep(){
+      if(!musicRunning) return;
+      const now=a.currentTime;
+      arpOsc.frequency.setValueAtTime(arpNotes[arpIdx%arpNotes.length],now);
+      arpGain.gain.cancelScheduledValues(now);
+      arpGain.gain.setValueAtTime(0.08,now);
+      arpGain.gain.linearRampToValueAtTime(0,now+0.1);
+      arpIdx++;
+      const delay=arpIdx%8===0?600:150;
+      musicNodes._arpTimer=setTimeout(arpStep,delay);
+    }
+    setTimeout(arpStep,500);
+
+    // ── CAMADA 4: Hi-hat sintético ──
+    function hihat(){
+      if(!musicRunning) return;
+      try{
+        const buf=a.createBuffer(1,a.sampleRate*0.04,a.sampleRate);
+        const d=buf.getChannelData(0);
+        for(let i=0;i<d.length;i++) d[i]=(Math.random()*2-1)*(1-i/d.length);
+        const src=a.createBufferSource();
+        const hg=a.createGain();hg.gain.value=0.06;
+        src.buffer=buf;src.connect(hg);hg.connect(musicMaster);src.start();
+      }catch(e){}
+      musicNodes._hhTimer=setTimeout(hihat,300);
+    }
+    setTimeout(hihat,200);
+
+    // ── CAMADA 5: Kick sintético ──
+    function kick(){
+      if(!musicRunning) return;
+      try{
+        const o=a.createOscillator(),g=a.createGain();
+        o.type='sine';
+        o.frequency.setValueAtTime(150,a.currentTime);
+        o.frequency.exponentialRampToValueAtTime(40,a.currentTime+0.15);
+        g.gain.setValueAtTime(0.5,a.currentTime);
+        g.gain.linearRampToValueAtTime(0,a.currentTime+0.18);
+        o.connect(g);g.connect(musicMaster);o.start();o.stop(a.currentTime+0.2);
+      }catch(e){}
+      musicNodes._kickTimer=setTimeout(kick,600);
+    }
+    setTimeout(kick,0);
+
+  }catch(e){ console.warn('Audio error:',e); }
+}
+
+function stopMusic(){
+  try{
+    musicRunning=false;
+    clearTimeout(musicNodes._arpTimer);
+    clearTimeout(musicNodes._hhTimer);
+    clearTimeout(musicNodes._kickTimer);
+    if(musicMaster){
+      musicMaster.gain.linearRampToValueAtTime(0,getAC().currentTime+0.5);
+      setTimeout(()=>{
+        musicNodes.forEach(n=>{ try{n.stop&&n.stop();}catch(e){} });
+        musicNodes=[];musicMaster=null;
+      },600);
+    }
+  }catch(e){}
+}
+
+// Acelera música nos últimos 30s
+function updateMusicTempo(timerLeft){
+  try{
+    if(!musicMaster||!musicRunning) return;
+    if(timerLeft<=30){
+      musicMaster.gain.linearRampToValueAtTime(0.26,getAC().currentTime+1);
+    }
+  }catch(e){}
+}
+
+/* ── SFX ── */
+function sfxOk(){
+  try{
+    const a=getAC();
+    [0,.07,.14].forEach((t,i)=>{
+      const o=a.createOscillator(),g=a.createGain();
+      o.type='sine';o.frequency.value=[523,659,880][i];
+      g.gain.setValueAtTime(.14,a.currentTime+t);
+      g.gain.linearRampToValueAtTime(0,a.currentTime+t+.11);
+      o.connect(g);g.connect(a.destination);o.start(a.currentTime+t);o.stop(a.currentTime+t+.13);
+    });
+  }catch(e){}
+}
+function sfxErr(){
+  try{
+    const a=getAC(),o=a.createOscillator(),g=a.createGain();
+    o.type='sawtooth';o.frequency.setValueAtTime(220,a.currentTime);
+    o.frequency.linearRampToValueAtTime(55,a.currentTime+.3);
+    g.gain.setValueAtTime(.18,a.currentTime);g.gain.linearRampToValueAtTime(0,a.currentTime+.32);
+    o.connect(g);g.connect(a.destination);o.start();o.stop(a.currentTime+.34);
+  }catch(e){}
+}
+function sfxPass(){
+  try{
+    const a=getAC(),o=a.createOscillator(),g=a.createGain();
+    o.type='sine';o.frequency.value=330;
+    g.gain.setValueAtTime(.05,a.currentTime);g.gain.linearRampToValueAtTime(0,a.currentTime+.07);
+    o.connect(g);g.connect(a.destination);o.start();o.stop(a.currentTime+.09);
+  }catch(e){}
+}
+function sfxAlerta(){
+  try{
+    const a=getAC();
+    [0,.15].forEach(t=>{
+      const o=a.createOscillator(),g=a.createGain();
+      o.type='square';o.frequency.value=180;
+      g.gain.setValueAtTime(.12,a.currentTime+t);g.gain.linearRampToValueAtTime(0,a.currentTime+t+.12);
+      o.connect(g);g.connect(a.destination);o.start(a.currentTime+t);o.stop(a.currentTime+t+.14);
+    });
+  }catch(e){}
+}
+
+/* ══ JOGO ══ */
+const N_TRILHOS=5;
+const TEMPO_TOTAL=150;
+// velocidade: começa em 70 px/s, chega a 220 px/s no fim
+const VEL_INICIO=160;
+const VEL_FIM=380;
+
+let est={};
+
+function getVelocidade(){
+  const prog=Math.min(1,(TEMPO_TOTAL-est.timer)/TEMPO_TOTAL);
+  return VEL_INICIO+prog*(VEL_FIM-VEL_INICIO);
+}
+
+function getSpawnInterval(){
+  const prog=Math.min(1,(TEMPO_TOTAL-est.timer)/TEMPO_TOTAL);
+  // começa em 2200ms, chega a 1000ms
+  return 1800-prog*900;
+}
+
+function trilhoX(t){
+  const arena=document.getElementById('arena');
+  const slot=arena.offsetWidth/N_TRILHOS;
+  return slot*t+slot/2;
+}
+
+function iniciar(){
+  document.getElementById('resultado').innerHTML='';
+  document.getElementById('overlay').style.display='none';
+  document.getElementById('screen-alert').classList.remove('show');
+  document.querySelectorAll('.item,.trilho').forEach(e=>e.remove());
+
+  est={
+    pontos:0,neutralizados:0,erros:0,
+    timer:TEMPO_TOTAL,
+    itens:[],rodando:true,
+    spawnTimer:null,clockTimer:null,gameLoop:null,
+    lastSpawn:0
+  };
+
+  desenharTrilhos();
+  atualizarStats();
+  atualizarVelBar();
+  try{startMusic();}catch(e){}
+
+  let last=performance.now();
+  function loop(now){
+    if(!est.rodando) return;
+    const dt=(now-last)/1000;last=now;
+    // spawn dinâmico baseado no intervalo atual
+    if(now-est.lastSpawn>getSpawnInterval()){
+      spawnItem();
+      est.lastSpawn=now;
+    }
+    tickItens(dt);
+    est.gameLoop=requestAnimationFrame(loop);
+  }
+  est.lastSpawn=performance.now();
+  est.gameLoop=requestAnimationFrame(loop);
+  est.clockTimer=setInterval(tickClock,1000);
+}
+
+function desenharTrilhos(){
+  const arena=document.getElementById('arena');
+  for(let i=1;i<N_TRILHOS;i++){
+    const l=document.createElement('div');l.className='trilho';
+    l.style.left=(arena.offsetWidth/N_TRILHOS*i)+'px';
+    arena.appendChild(l);
+  }
+}
+
+// pool para não repetir o mesmo item consecutivamente
+let ultimosIndevidos=[];
+let ultimosLegitimos=[];
+
+function sortearItem(lista,ultimos){
+  const disponiveis=lista.filter((_,i)=>!ultimos.includes(i));
+  const pool=disponiveis.length>0?disponiveis:lista;
+  const idx=lista.indexOf(pool[Math.floor(Math.random()*pool.length)]);
+  ultimos.push(idx);
+  if(ultimos.length>8) ultimos.shift();
+  return lista[idx];
+}
+
+function spawnItem(){
+  if(!est.rodando) return;
+  const arena=document.getElementById('arena');
+  // 45% chance de ser indevido
+  const isIndevido=Math.random()<0.45;
+  const dados=isIndevido
+    ?sortearItem(INDEVIDOS,ultimosIndevidos)
+    :sortearItem(LEGITIMOS,ultimosLegitimos);
+
+  const t=Math.floor(Math.random()*N_TRILHOS);
+  const slot=arena.offsetWidth/N_TRILHOS;
+
+  const el=document.createElement('div');
+  el.className='item';
+  el.innerHTML=`
+    <span class="iicone">${dados.icone}</span>
+    <div class="idesc">${dados.desc}</div>
+    <div class="ival">${dados.val}</div>`;
+
+  el.style.top='-200px';
+  el.style.left='0px';
+  el.style.position='absolute';
+  arena.appendChild(el);
+
+  // centraliza no trilho após render
+  requestAnimationFrame(()=>{
+    const w=el.offsetWidth;
+    el.style.left=Math.max(4,slot*t+(slot-w)/2)+'px';
+  });
+
+  const cs={el,isIndevido,top:-200,speed:getVelocidade(),processado:false};
+  est.itens.push(cs);
+
+  el.addEventListener('click',e=>{e.stopPropagation();atirar(cs,e.clientX,e.clientY);});
+  el.addEventListener('touchend',e=>{
+    e.preventDefault();
+    const t2=e.changedTouches[0];
+    atirar(cs,t2.clientX,t2.clientY);
+  });
+}
+
+function atirar(cs,cx,cy){
+  if(cs.processado||!est.rodando) return;
+  cs.processado=true;
+  if(cs.isIndevido){
+    sfxOk();
+    flashScreen('#00ff8818');
+    sparks(cx,cy,'#00ff88');
+    mostrarFb('✓ NEUTRALIZADO! +15 pts','ok');
+    cs.el.classList.add('hit-ok');
+    est.neutralizados++;est.pontos+=15;
+  } else {
+    sfxErr();
+    flashScreen('#ff444430');
+    sparks(cx,cy,'#ff4444');
+    mostrarFb('✗ PAGAMENTO VÁLIDO BLOQUEADO!','err');
+    cs.el.classList.add('hit-err');
+    est.erros++;shakeHUD();
+  }
+  atualizarStats();
+  setTimeout(()=>{if(cs.el.parentNode)cs.el.parentNode.removeChild(cs.el);},400);
+  est.itens=est.itens.filter(c=>c!==cs);
+  if(est.erros>=3) setTimeout(()=>fimDeJogo('erros'),500);
+}
+
+function tickItens(dt){
+  const arena=document.getElementById('arena');
+  const zh=arena.offsetHeight;
+  for(let i=est.itens.length-1;i>=0;i--){
+    const cs=est.itens[i];
+    if(cs.processado) continue;
+    cs.top+=cs.speed*dt;
+    cs.el.style.top=cs.top+'px';
+    if(cs.top>zh-10){
+      cs.processado=true;
+      if(cs.isIndevido){
+        sfxAlerta();
+        flashScreen('#ff440018');
+        mostrarFb('⚠ INDEVIDO PASSOU! −1 erro','err');
+        est.erros++;shakeHUD();
+        atualizarStats();
+        if(est.erros>=3){
+          if(cs.el.parentNode)cs.el.parentNode.removeChild(cs.el);
+          est.itens.splice(i,1);
+          fimDeJogo('erros');return;
+        }
+      } else {
+        sfxPass();
+        cs.el.classList.add('passou');
+      }
+      setTimeout(()=>{if(cs.el.parentNode)cs.el.parentNode.removeChild(cs.el);},300);
+      est.itens.splice(i,1);
+    }
+  }
+}
+
+function tickClock(){
+  est.timer--;
+  const m=Math.floor(est.timer/60);
+  const s=String(est.timer%60).padStart(2,'0');
+  const tv=document.getElementById('tv');
+  tv.textContent=m+':'+s;
+  tv.className=est.timer<=30?'val urgente':'val';
+  const pct=est.timer/TEMPO_TOTAL*100;
+  const bar=document.getElementById('tbar');
+  bar.style.width=pct+'%';
+  if(est.timer<=30){
+    bar.style.background='linear-gradient(90deg,#ff4444,#ffaa44)';
+    document.getElementById('screen-alert').classList.add('show');
+    updateMusicTempo(est.timer);
+  }
+  atualizarVelBar();
+  if(est.timer<=0) fimDeJogo('tempo');
+}
+
+function atualizarVelBar(){
+  const prog=Math.min(1,(TEMPO_TOTAL-(est.timer||TEMPO_TOTAL))/TEMPO_TOTAL);
+  document.getElementById('vel-bar').style.width=(10+prog*90)+'%';
+}
+
+function atualizarStats(){
+  document.getElementById('sv').textContent=est.neutralizados;
+  document.getElementById('ev').textContent=est.erros+'/3';
+  document.getElementById('pv').textContent=est.pontos;
+}
+
+function mostrarFb(msg,tipo){
+  const fb=document.getElementById('fb');
+  fb.innerHTML=msg;fb.className='show '+tipo;
+  clearTimeout(fb._t);fb._t=setTimeout(()=>fb.className='',1200);
+}
+
+function flashScreen(color){
+  const f=document.getElementById('flash');
+  f.style.background=color;f.style.opacity='1';
+  setTimeout(()=>f.style.opacity='0',100);
+}
+
+function shakeHUD(){
+  const h=document.getElementById('hdr');
+  h.style.transform='translateX(-5px)';
+  setTimeout(()=>h.style.transform='translateX(5px)',60);
+  setTimeout(()=>h.style.transform='translateX(-2px)',120);
+  setTimeout(()=>h.style.transform='',180);
+}
+
+function sparks(cx,cy,color){
+  for(let i=0;i<16;i++){
+    const p=document.createElement('div');p.className='spark';
+    const angle=(i/16)*Math.PI*2;
+    const dist=50+Math.random()*70;
+    p.style.cssText=`left:${cx-5}px;top:${cy-5}px;background:${color};
+      width:${5+Math.random()*6}px;height:${5+Math.random()*6}px;
+      --tx:${Math.cos(angle)*dist}px;--ty:${Math.sin(angle)*dist}px;
+      animation-duration:${.35+Math.random()*.25}s;`;
+    document.body.appendChild(p);
+    setTimeout(()=>p.remove(),700);
+  }
+}
+
+function fimDeJogo(motivo){
+  if(!est.rodando) return;
+  est.rodando=false;
+  cancelAnimationFrame(est.gameLoop);
+  clearInterval(est.clockTimer);
+  stopMusic();
+  document.getElementById('tv').className='val';
+  document.getElementById('screen-alert').classList.remove('show');
+  document.querySelectorAll('.item').forEach(e=>e.remove());
+  est.itens=[];
+  ultimosIndevidos=[];ultimosLegitimos=[];
+  document.getElementById('overlay').style.display='flex';
+  const msgs={tempo:'⏱ Tempo esgotado!',erros:'💸 3 erros — missão encerrada!'};
+  document.getElementById('resultado').innerHTML=`
+    <div style="margin-top:8px;font-size:13px;color:#3a6a8a">${msgs[motivo]}</div>
+    <div style="margin-top:5px">Pontuação final: <strong>${est.pontos} pts</strong></div>
+    <div class="det">${est.neutralizados} indevidos neutralizados · ${est.erros} erros</div>`;
+  document.getElementById('btn-start').textContent='▶ NOVA MISSÃO';
+}
+
+window.addEventListener('resize',()=>{
+  document.querySelectorAll('.trilho').forEach(e=>e.remove());
+  if(est.rodando) desenharTrilhos();
+});
+</script>
+</body>
+</html>

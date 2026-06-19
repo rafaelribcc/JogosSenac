@@ -1,0 +1,993 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Balanço Patrimonial VR 3.0 — Nordeste Distribuidora</title>
+<style>
+*{box-sizing:border-box;margin:0;padding:0;}
+html,body{height:100%;width:100%;overflow:hidden;}
+body{font-family:'Courier New',monospace;background:#000508;color:#e0f0ff;height:100vh;width:100vw;}
+
+/* ── CANVAS DE FUNDO ── */
+#bgCanvas{position:fixed;inset:0;z-index:0;pointer-events:none;}
+
+/* ── OVERLAY DE FLASH ── */
+#flash{position:fixed;inset:0;z-index:800;pointer-events:none;opacity:0;transition:opacity .08s;}
+
+/* ── SCANLINES ── */
+#scanlines{position:fixed;inset:0;z-index:2;pointer-events:none;
+  background:repeating-linear-gradient(0deg,transparent,transparent 2px,#00000018 2px,#00000018 4px);}
+
+/* ── VINHETA ── */
+#vignette{position:fixed;inset:0;z-index:3;pointer-events:none;
+  background:radial-gradient(ellipse at center,transparent 35%,#000c 100%);}
+
+/* ══════════════════════════════════
+   HUD HEADER
+══════════════════════════════════ */
+#hdr{position:relative;z-index:10;display:flex;align-items:center;justify-content:space-between;
+  padding:0 18px;height:52px;
+  background:linear-gradient(90deg,#000d1aee,#001428ee,#000d1aee);
+  border-bottom:1px solid #00aaff33;flex-wrap:wrap;gap:4px;}
+
+.logo{font-size:12px;font-weight:700;color:#00ddff;letter-spacing:3px;text-transform:uppercase;
+  text-shadow:0 0 12px #00ddff88;}
+.logo span{color:#ff6b35;text-shadow:0 0 12px #ff6b3588;}
+
+/* STATS GRUPO */
+#stats{display:flex;gap:0;align-items:center;}
+.stat-sep{width:1px;height:28px;background:#00aaff22;margin:0 10px;}
+.stat{text-align:center;min-width:58px;}
+.stat .lbl{font-size:7px;letter-spacing:1.5px;color:#3a6a8a;text-transform:uppercase;}
+.stat .val{font-size:18px;font-weight:900;line-height:1;font-variant-numeric:tabular-nums;}
+#sv{color:#00ff88;text-shadow:0 0 8px #00ff8866;}
+#perdidosv{color:#ffaa44;text-shadow:0 0 8px #ffaa4466;}
+#pv{color:#ffcc00;text-shadow:0 0 8px #ffcc0066;}
+#vv{color:#ff4444;font-size:14px;letter-spacing:2px;}
+
+/* TIMER ESPECIAL */
+#timer-wrap{position:relative;display:flex;flex-direction:column;align-items:center;}
+#tv{font-size:22px;font-weight:900;color:#00ddff;letter-spacing:3px;
+  text-shadow:0 0 14px #00ddffaa;font-variant-numeric:tabular-nums;}
+#tv.urgente{color:#ff4444;text-shadow:0 0 20px #ff4444;animation:timerPulse .5s infinite;}
+@keyframes timerPulse{0%,100%{transform:scale(1)}50%{transform:scale(1.08)}}
+#timer-bar-wrap{width:80px;height:3px;background:#001428;border-radius:2px;margin-top:2px;overflow:hidden;}
+#timer-bar{height:100%;width:100%;background:linear-gradient(90deg,#00ddff,#00ff88);
+  border-radius:2px;transition:width .9s linear,background .5s;}
+
+/* ══════════════════════════════════
+   LAYOUT
+══════════════════════════════════ */
+#main{display:flex;flex-direction:column;height:calc(100vh - 52px);}
+#arena{display:flex;gap:8px;padding:8px 10px;flex:1;min-height:0;}
+
+/* ══════════════════════════════════
+   ZONA DE QUEDA
+══════════════════════════════════ */
+#zona{flex:1;position:relative;border:1px solid #00aaff18;border-radius:10px;
+  background:transparent;overflow:hidden;}
+
+/* linha de perigo */
+#danger-line{position:absolute;bottom:0;left:0;right:0;height:4px;z-index:5;
+  background:linear-gradient(90deg,transparent,#ff444466,#ff4444,#ff4444,#ff444466,transparent);
+  animation:dangerPulse 1.5s infinite;}
+@keyframes dangerPulse{0%,100%{opacity:.6}50%{opacity:1}}
+#danger-label{position:absolute;bottom:6px;right:10px;font-size:7px;
+  color:#ff444488;letter-spacing:2px;text-transform:uppercase;z-index:5;pointer-events:none;}
+
+#zona-hint{position:absolute;top:50%;left:50%;transform:translate(-50%,-50%);
+  color:#1a3a5a;font-size:12px;text-align:center;letter-spacing:1px;
+  pointer-events:none;line-height:2;z-index:1;}
+
+/* ══════════════════════════════════
+   CARDS
+══════════════════════════════════ */
+.card{position:absolute;width:205px;
+  background:linear-gradient(145deg,#001828,#002238);
+  border:1px solid #00aaff55;border-radius:10px;padding:11px 13px;
+  cursor:grab;touch-action:none;z-index:10;
+  box-shadow:0 0 20px #00aaff18,0 4px 20px #00000088,inset 0 1px 0 #00aaff22;}
+.card::before{content:'';position:absolute;inset:0;border-radius:10px;
+  background:linear-gradient(145deg,#00aaff08,transparent 50%);pointer-events:none;}
+.card.dragging{cursor:grabbing;
+  box-shadow:0 0 40px #00ddffaa,0 8px 30px #000000aa,inset 0 1px 0 #00ddff44;
+  border-color:#00ddff;z-index:100;transform:rotate(2deg) scale(1.03);}
+.card.danger{border-color:#ff444488;animation:cardDanger .4s infinite;}
+@keyframes cardDanger{0%,100%{box-shadow:0 0 20px #ff444422}50%{box-shadow:0 0 30px #ff444488}}
+.card.classified-out{pointer-events:none;}
+.ctipo{font-size:7px;letter-spacing:2px;color:#2a5a7a;text-transform:uppercase;margin-bottom:5px;}
+.cdesc{font-size:11.5px;font-weight:700;color:#b8d8f0;line-height:1.4;margin-bottom:8px;}
+.cval{font-size:19px;font-weight:900;font-family:'Courier New',monospace;}
+.cval.pos{color:#00ff88;text-shadow:0 0 8px #00ff8844;}
+.cval.neg{color:#ff6655;text-shadow:0 0 8px #ff665544;}
+.card-trail{position:absolute;left:0;right:0;top:-6px;height:6px;
+  background:linear-gradient(to top,#00aaff22,transparent);border-radius:4px 4px 0 0;pointer-events:none;}
+.speed-bar{position:absolute;bottom:0;left:0;height:3px;
+  border-radius:0 0 10px 10px;width:100%;pointer-events:none;transition:background .3s;}
+
+/* ══════════════════════════════════
+   COLUNAS DESTINO
+══════════════════════════════════ */
+#colunas{display:flex;flex-direction:column;gap:5px;width:150px;}
+.coluna{flex:1;border-radius:9px;padding:7px 8px;display:flex;flex-direction:column;
+  align-items:center;transition:all .15s;position:relative;overflow:hidden;cursor:default;}
+.coluna::before{content:'';position:absolute;inset:0;opacity:0;transition:opacity .15s;pointer-events:none;}
+
+#c-ac{background:#000f00;border:1px solid #00ff8822;}
+#c-ac.over{border-color:#00ff88;background:#001a00;box-shadow:0 0 24px #00ff8855;}
+#c-ac.over::before{background:linear-gradient(135deg,#00ff8808,transparent);opacity:1;}
+#c-anc{background:#00060f;border:1px solid #0088ff22;}
+#c-anc.over{border-color:#0088ff;background:#00101e;box-shadow:0 0 24px #0088ff55;}
+#c-anc.over::before{background:linear-gradient(135deg,#0088ff08,transparent);opacity:1;}
+#c-pc{background:#0f0000;border:1px solid #ff665522;}
+#c-pc.over{border-color:#ff6655;background:#1e0000;box-shadow:0 0 24px #ff665555;}
+#c-pc.over::before{background:linear-gradient(135deg,#ff665508,transparent);opacity:1;}
+#c-pnc{background:#0a0500;border:1px solid #ffaa4422;}
+#c-pnc.over{border-color:#ffaa44;background:#160900;box-shadow:0 0 24px #ffaa4455;}
+#c-pnc.over::before{background:linear-gradient(135deg,#ffaa4408,transparent);opacity:1;}
+#c-pl{background:#08001a;border:1px solid #cc88ff22;}
+#c-pl.over{border-color:#cc88ff;background:#110028;box-shadow:0 0 24px #cc88ff55;}
+#c-pl.over::before{background:linear-gradient(135deg,#cc88ff08,transparent);opacity:1;}
+
+.col-abbr{font-size:15px;font-weight:900;line-height:1;position:relative;z-index:1;
+  text-shadow:0 0 10px currentColor;}
+.col-title{font-size:7px;font-weight:700;letter-spacing:.8px;text-transform:uppercase;
+  text-align:center;margin-top:2px;position:relative;z-index:1;}
+.col-sub{font-size:6px;color:#2a4a6a;text-align:center;line-height:1.3;
+  margin-top:2px;position:relative;z-index:1;}
+.col-tot{font-size:8px;margin-top:auto;padding-top:3px;
+  font-family:'Courier New',monospace;position:relative;z-index:1;}
+#c-ac .col-abbr,#c-ac .col-title{color:#00ff88;}#c-ac .col-tot{color:#00aa55;}
+#c-anc .col-abbr,#c-anc .col-title{color:#0088ff;}#c-anc .col-tot{color:#0066cc;}
+#c-pc .col-abbr,#c-pc .col-title{color:#ff6655;}#c-pc .col-tot{color:#cc4444;}
+#c-pnc .col-abbr,#c-pnc .col-title{color:#ffaa44;}#c-pnc .col-tot{color:#cc8833;}
+#c-pl .col-abbr,#c-pl .col-title{color:#cc88ff;}#c-pl .col-tot{color:#9955cc;}
+
+/* ══════════════════════════════════
+   FILA
+══════════════════════════════════ */
+#fila-wrap{position:relative;z-index:10;padding:4px 10px 6px;
+  background:linear-gradient(0deg,#000508,#000d1a);
+  border-top:1px solid #00aaff18;flex-shrink:0;}
+#fila-lbl{font-size:7px;letter-spacing:2px;color:#1a3a5a;text-transform:uppercase;padding:2px 0 3px;}
+#fila{display:flex;gap:6px;overflow-x:auto;padding-bottom:2px;}
+#fila::-webkit-scrollbar{height:2px;}
+#fila::-webkit-scrollbar-thumb{background:#00aaff33;}
+.mini{min-width:92px;background:#00090f;border:1px solid #00aaff14;
+  border-radius:5px;padding:4px 7px;flex-shrink:0;}
+.mini .mv{font-size:9px;font-weight:700;color:#3a6a8a;font-family:'Courier New',monospace;}
+.mini .md{font-size:7px;color:#1a3a5a;margin-top:1px;
+  white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:82px;}
+
+/* ══════════════════════════════════
+   PARTÍCULAS DE ACERTO
+══════════════════════════════════ */
+.burst-particle{position:fixed;pointer-events:none;z-index:900;
+  width:6px;height:6px;border-radius:50%;animation:burst linear forwards;}
+@keyframes burst{0%{opacity:1;transform:translate(0,0) scale(1)}
+  100%{opacity:0;transform:translate(var(--tx),var(--ty)) scale(0)}}
+
+/* ══════════════════════════════════
+   FEEDBACK
+══════════════════════════════════ */
+#feedback{position:fixed;top:38%;left:50%;transform:translate(-50%,-50%);
+  font-size:16px;font-weight:900;padding:13px 26px;border-radius:12px;
+  pointer-events:none;opacity:0;transition:opacity .1s;z-index:950;
+  text-align:center;letter-spacing:1px;font-family:'Courier New',monospace;
+  max-width:290px;line-height:1.5;}
+#feedback.show{opacity:1;}
+#feedback.ok{background:#001a00dd;color:#00ff88;border:1.5px solid #00ff88;
+  box-shadow:0 0 40px #00ff8877,inset 0 0 20px #00ff8811;}
+#feedback.err{background:#1a0000dd;color:#ff4444;border:1.5px solid #ff4444;
+  box-shadow:0 0 40px #ff444477,inset 0 0 20px #ff444411;}
+#feedback.miss{background:#1a0e00dd;color:#ffaa44;border:1.5px solid #ffaa44;
+  box-shadow:0 0 40px #ffaa4477,inset 0 0 20px #ffaa4411;}
+
+/* ══════════════════════════════════
+   OVERLAY
+══════════════════════════════════ */
+#overlay{position:fixed;inset:0;background:#000508f8;z-index:500;
+  display:flex;align-items:center;justify-content:center;flex-direction:column;
+  gap:11px;text-align:center;padding:16px;}
+#overlay h1{font-size:22px;font-weight:900;color:#00ddff;letter-spacing:4px;
+  text-transform:uppercase;text-shadow:0 0 20px #00ddffaa;}
+#overlay h1 span{color:#ff6b35;text-shadow:0 0 20px #ff6b3588;}
+.sub{font-size:10px;color:#2a6a8a;max-width:420px;line-height:1.8;}
+.grupos{display:flex;gap:5px;flex-wrap:wrap;justify-content:center;max-width:440px;}
+.gp{font-size:8px;padding:3px 9px;border-radius:3px;font-weight:700;letter-spacing:1px;}
+.gp-ac{background:#002200;color:#00ff88;border:1px solid #00ff8844;}
+.gp-anc{background:#001122;color:#0088ff;border:1px solid #0088ff44;}
+.gp-pc{background:#220000;color:#ff6655;border:1px solid #ff665544;}
+.gp-pnc{background:#1a0a00;color:#ffaa44;border:1px solid #ffaa4444;}
+.gp-pl{background:#180028;color:#cc88ff;border:1px solid #cc88ff44;}
+.regras{background:#00090f;border:1px solid #00aaff18;border-radius:8px;
+  padding:10px 14px;max-width:400px;text-align:left;}
+.regras li{font-size:10px;color:#3a6a8a;margin-bottom:4px;list-style:none;}
+.regras li::before{content:'▸ ';color:#ffcc00;}
+#btn-start{background:linear-gradient(90deg,#004488,#0088cc);color:#00ddff;border:1px solid #0088ff66;
+  border-radius:7px;padding:11px 32px;font-size:13px;font-weight:900;cursor:pointer;
+  letter-spacing:3px;text-transform:uppercase;font-family:'Courier New',monospace;
+  box-shadow:0 0 30px #0088ff44;margin-top:4px;
+  text-shadow:0 0 10px #00ddff;transition:all .2s;}
+#btn-start:hover{background:linear-gradient(90deg,#005599,#00aaee);box-shadow:0 0 50px #00aaff66;}
+#resultado{font-size:11px;color:#3a6a8a;max-width:380px;line-height:1.7;}
+#resultado strong{color:#ffcc00;font-size:18px;text-shadow:0 0 10px #ffcc0066;}
+#resultado .det{font-size:9px;color:#1a3a5a;margin-top:4px;}
+
+/* alerta de tela urgente */
+#screen-alert{position:fixed;inset:0;z-index:7;pointer-events:none;opacity:0;
+  border:3px solid #ff4444;box-shadow:inset 0 0 60px #ff444433;transition:opacity .3s;}
+#screen-alert.show{opacity:1;animation:alertPulse .6s infinite;}
+@keyframes alertPulse{0%,100%{border-color:#ff444488}50%{border-color:#ff4444}}
+</style>
+</head>
+<body>
+
+<canvas id="bgCanvas"></canvas>
+<div id="flash"></div>
+<div id="scanlines"></div>
+<div id="vignette"></div>
+<div id="screen-alert"></div>
+
+<div id="hdr">
+  <div class="logo">Balanço <span>Patrimonial</span> <span style="color:#00aaff44;font-size:9px;margin-left:4px">v3.0</span></div>
+  <div id="stats">
+    <div class="stat"><div class="lbl">Acertos</div><div class="val" id="sv">0</div></div>
+    <div class="stat-sep"></div>
+    <div class="stat"><div class="lbl">Perdidos</div><div class="val" id="perdidosv">0</div></div>
+    <div class="stat-sep"></div>
+    <div class="stat"><div class="lbl">Pontos</div><div class="val" id="pv">0</div></div>
+    <div class="stat-sep"></div>
+    <div class="stat"><div class="lbl">Vidas</div><div class="val" id="vv">❤❤❤</div></div>
+    <div class="stat-sep"></div>
+    <div id="timer-wrap">
+      <div class="stat"><div class="lbl">Tempo</div><div class="val" id="tv">3:00</div></div>
+      <div id="timer-bar-wrap"><div id="timer-bar"></div></div>
+    </div>
+  </div>
+</div>
+
+<div id="main">
+  <div id="arena">
+    <div id="zona">
+      <div id="danger-line"></div>
+      <div id="danger-label">zona de perigo</div>
+      <div id="zona-hint">
+        Os cards vão cair aqui.<br>
+        Arraste para o grupo correto →<br>
+        <span style="color:#ff444466;font-size:10px">antes que saiam pela base!</span>
+      </div>
+    </div>
+    <div id="colunas">
+      <div class="coluna" id="c-ac">
+        <div class="col-abbr">AC</div>
+        <div class="col-title">Ativo Circulante</div>
+        <div class="col-sub">Curto prazo · &lt;12m</div>
+        <div class="col-tot" id="t-ac">0</div>
+      </div>
+      <div class="coluna" id="c-anc">
+        <div class="col-abbr">ANC</div>
+        <div class="col-title">Ativo Não Circ.</div>
+        <div class="col-sub">Longo prazo</div>
+        <div class="col-tot" id="t-anc">0</div>
+      </div>
+      <div class="coluna" id="c-pc">
+        <div class="col-abbr">PC</div>
+        <div class="col-title">Passivo Circ.</div>
+        <div class="col-sub">Dívida curto prazo</div>
+        <div class="col-tot" id="t-pc">0</div>
+      </div>
+      <div class="coluna" id="c-pnc">
+        <div class="col-abbr">PNC</div>
+        <div class="col-title">Passivo Não Circ.</div>
+        <div class="col-sub">Dívida longo prazo</div>
+        <div class="col-tot" id="t-pnc">0</div>
+      </div>
+      <div class="coluna" id="c-pl">
+        <div class="col-abbr">PL</div>
+        <div class="col-title">Patrim. Líquido</div>
+        <div class="col-sub">Capital dos sócios</div>
+        <div class="col-tot" id="t-pl">0</div>
+      </div>
+    </div>
+  </div>
+  <div id="fila-wrap">
+    <div id="fila-lbl">Próximos na fila</div>
+    <div id="fila"></div>
+  </div>
+</div>
+
+<div id="feedback"></div>
+
+<div id="overlay">
+  <h1>Balanço <span>Patrimonial</span></h1>
+  <div class="sub">
+    Analista da <strong style="color:#00ddff">Nordeste Distribuidora Ltda.</strong><br>
+    Itens caem na tela — classifique antes que saiam pela base!
+  </div>
+  <div class="grupos">
+    <span class="gp gp-ac">AC — Ativo Circulante</span>
+    <span class="gp gp-anc">ANC — Ativo Não Circ.</span>
+    <span class="gp gp-pc">PC — Passivo Circ.</span>
+    <span class="gp gp-pnc">PNC — Passivo Não Circ.</span>
+    <span class="gp gp-pl">PL — Patrim. Líquido</span>
+  </div>
+  <ul class="regras">
+    <li>Arraste cada card para o grupo correto do Balanço</li>
+    <li>Card sai pela base: −1 vida · Erro de classificação: −1 vida</li>
+    <li>Acerto: +15 pts · 3 minutos por rodada</li>
+    <li>Velocidade aumenta com o tempo — fique atento!</li>
+  </ul>
+  <button id="btn-start" onclick="iniciar()">▶ INICIAR MISSÃO</button>
+  <div id="resultado"></div>
+</div>
+
+<script>
+/* ══════════════════════════════════════════════
+   DADOS
+══════════════════════════════════════════════ */
+const ITENS = [
+  {desc:"Caixa e equivalentes de caixa",val:12000,grupo:"ac"},
+  {desc:"Duplicatas a receber de clientes",val:28000,grupo:"ac"},
+  {desc:"Estoques de mercadorias",val:45000,grupo:"ac"},
+  {desc:"Aplicação financeira — vencimento em 60 dias",val:8000,grupo:"ac"},
+  {desc:"Adiantamento a fornecedor — curto prazo",val:3500,grupo:"ac"},
+  {desc:"Crédito de ICMS a recuperar",val:6200,grupo:"ac"},
+  {desc:"Cheques a receber — 30 dias",val:4100,grupo:"ac"},
+  {desc:"Imóvel — sede administrativa",val:380000,grupo:"anc"},
+  {desc:"Veículos da frota de entrega",val:95000,grupo:"anc"},
+  {desc:"Equipamentos e máquinas industriais",val:62000,grupo:"anc"},
+  {desc:"Marca registrada da empresa",val:40000,grupo:"anc"},
+  {desc:"Participação em empresa coligada",val:55000,grupo:"anc"},
+  {desc:"Aplicação financeira — vencimento em 3 anos",val:20000,grupo:"anc"},
+  {desc:"Software de gestão — licença perpétua",val:18000,grupo:"anc"},
+  {desc:"Fornecedores a pagar — 30/60/90 dias",val:18000,grupo:"pc"},
+  {desc:"Salários e encargos sociais a pagar",val:9500,grupo:"pc"},
+  {desc:"Empréstimo bancário — vencimento em 6 meses",val:15000,grupo:"pc"},
+  {desc:"DARF a recolher — PIS e COFINS",val:4800,grupo:"pc"},
+  {desc:"Adiantamento recebido de cliente",val:5000,grupo:"pc"},
+  {desc:"Aluguéis a pagar — competência do mês",val:2700,grupo:"pc"},
+  {desc:"Financiamento imobiliário — 10 anos",val:220000,grupo:"pnc"},
+  {desc:"Empréstimo BNDES — vencimento em 5 anos",val:80000,grupo:"pnc"},
+  {desc:"Debêntures emitidas — prazo de 4 anos",val:50000,grupo:"pnc"},
+  {desc:"Provisão para contingência trabalhista",val:12000,grupo:"pnc"},
+  {desc:"Capital social integralizado pelos sócios",val:200000,grupo:"pl"},
+  {desc:"Reserva legal constituída",val:18000,grupo:"pl"},
+  {desc:"Lucros acumulados de exercícios anteriores",val:35000,grupo:"pl"},
+  {desc:"Reserva de capital — ágio na emissão",val:22000,grupo:"pl"},
+  {desc:"Prejuízo acumulado do exercício corrente",val:-14000,grupo:"pl"},
+];
+const NOMES={ac:'Ativo Circulante',anc:'Ativo Não Circulante',pc:'Passivo Circulante',pnc:'Passivo Não Circulante',pl:'Patrimônio Líquido'};
+const CORES_COL={ac:'#00ff88',anc:'#0088ff',pc:'#ff6655',pnc:'#ffaa44',pl:'#cc88ff'};
+
+/* ══════════════════════════════════════════════
+   AUDIO ENGINE
+══════════════════════════════════════════════ */
+let audioCtx = null;
+let musicNodes = {};
+
+function getAudio() {
+  if (!audioCtx) audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+  return audioCtx;
+}
+
+// Música ambiente: camadas de sintetizador
+function startMusic() {
+  const ac = getAudio();
+  const master = ac.createGain(); master.gain.value = 0.13; master.connect(ac.destination);
+
+  // Baixo pulsante
+  function makeOsc(freq, type, gainVal, detune=0) {
+    const o = ac.createOscillator();
+    const g = ac.createGain();
+    o.type = type; o.frequency.value = freq; o.detune.value = detune;
+    g.gain.value = gainVal;
+    o.connect(g); g.connect(master); o.start();
+    return {o, g};
+  }
+
+  // Pad de fundo
+  makeOsc(55, 'sawtooth', 0.08);
+  makeOsc(55.5, 'sawtooth', 0.06, 10);
+  makeOsc(110, 'sine', 0.04);
+
+  // Arpejo eletrônico
+  const notes = [220, 277, 330, 415, 220, 330, 415, 277];
+  let ni = 0;
+  const arpGain = ac.createGain(); arpGain.gain.value = 0; arpGain.connect(master);
+  const arpOsc = ac.createOscillator();
+  arpOsc.type = 'square'; arpOsc.connect(arpGain); arpOsc.start();
+
+  function arpStep() {
+    const g = arpGain.gain;
+    g.cancelScheduledValues(ac.currentTime);
+    g.setValueAtTime(0.06, ac.currentTime);
+    g.linearRampToValueAtTime(0, ac.currentTime + 0.08);
+    arpOsc.frequency.setValueAtTime(notes[ni % notes.length], ac.currentTime);
+    ni++;
+  }
+  const arpInterval = setInterval(arpStep, 200);
+
+  // HiHat
+  function hihat() {
+    const buf = ac.createBuffer(1, ac.sampleRate * 0.05, ac.sampleRate);
+    const d = buf.getChannelData(0);
+    for (let i = 0; i < d.length; i++) d[i] = (Math.random() * 2 - 1) * (1 - i / d.length);
+    const src = ac.createBufferSource();
+    const g = ac.createGain(); g.gain.value = 0.04;
+    src.buffer = buf; src.connect(g); g.connect(master); src.start();
+  }
+  const hhInterval = setInterval(hihat, 400);
+
+  musicNodes = { master, arpInterval, hhInterval };
+}
+
+function stopMusic() {
+  if (musicNodes.arpInterval) clearInterval(musicNodes.arpInterval);
+  if (musicNodes.hhInterval) clearInterval(musicNodes.hhInterval);
+  if (musicNodes.master) {
+    musicNodes.master.gain.linearRampToValueAtTime(0, getAudio().currentTime + 0.5);
+  }
+  musicNodes = {};
+}
+
+function sfxSpawn() {
+  try {
+    const ac = getAudio();
+    const o = ac.createOscillator(); const g = ac.createGain();
+    o.type = 'sine'; o.frequency.setValueAtTime(880, ac.currentTime);
+    o.frequency.linearRampToValueAtTime(440, ac.currentTime + 0.12);
+    g.gain.setValueAtTime(0.12, ac.currentTime);
+    g.gain.linearRampToValueAtTime(0, ac.currentTime + 0.15);
+    o.connect(g); g.connect(ac.destination); o.start(); o.stop(ac.currentTime + 0.15);
+  } catch(e){}
+}
+
+function sfxCorrect() {
+  try {
+    const ac = getAudio();
+    [0, 0.08, 0.16].forEach((t, i) => {
+      const o = ac.createOscillator(); const g = ac.createGain();
+      o.type = 'sine';
+      o.frequency.value = [523, 659, 784][i];
+      g.gain.setValueAtTime(0.15, ac.currentTime + t);
+      g.gain.linearRampToValueAtTime(0, ac.currentTime + t + 0.12);
+      o.connect(g); g.connect(ac.destination);
+      o.start(ac.currentTime + t); o.stop(ac.currentTime + t + 0.14);
+    });
+  } catch(e){}
+}
+
+function sfxError() {
+  try {
+    const ac = getAudio();
+    const o = ac.createOscillator(); const g = ac.createGain();
+    o.type = 'sawtooth'; o.frequency.setValueAtTime(200, ac.currentTime);
+    o.frequency.linearRampToValueAtTime(80, ac.currentTime + 0.25);
+    g.gain.setValueAtTime(0.18, ac.currentTime);
+    g.gain.linearRampToValueAtTime(0, ac.currentTime + 0.28);
+    o.connect(g); g.connect(ac.destination); o.start(); o.stop(ac.currentTime + 0.3);
+  } catch(e){}
+}
+
+function sfxMiss() {
+  try {
+    const ac = getAudio();
+    [0, 0.1].forEach(t => {
+      const o = ac.createOscillator(); const g = ac.createGain();
+      o.type = 'sawtooth'; o.frequency.value = 150;
+      g.gain.setValueAtTime(0.14, ac.currentTime + t);
+      g.gain.linearRampToValueAtTime(0, ac.currentTime + t + 0.1);
+      o.connect(g); g.connect(ac.destination);
+      o.start(ac.currentTime + t); o.stop(ac.currentTime + t + 0.12);
+    });
+  } catch(e){}
+}
+
+function sfxDanger() {
+  try {
+    const ac = getAudio();
+    const o = ac.createOscillator(); const g = ac.createGain();
+    o.type = 'square'; o.frequency.value = 330;
+    g.gain.setValueAtTime(0.05, ac.currentTime);
+    g.gain.linearRampToValueAtTime(0, ac.currentTime + 0.05);
+    o.connect(g); g.connect(ac.destination); o.start(); o.stop(ac.currentTime + 0.06);
+  } catch(e){}
+}
+
+/* ══════════════════════════════════════════════
+   CANVAS — CENÁRIO ANIMADO
+══════════════════════════════════════════════ */
+const canvas = document.getElementById('bgCanvas');
+const ctx2 = canvas.getContext('2d');
+let bgParticles = [];
+let dataStreams = [];
+let bgTime = 0;
+
+function resizeCanvas() {
+  canvas.width = window.innerWidth;
+  canvas.height = window.innerHeight;
+}
+resizeCanvas();
+window.addEventListener('resize', resizeCanvas);
+
+// Partículas de fundo
+function initBgParticles() {
+  bgParticles = [];
+  for (let i = 0; i < 60; i++) {
+    bgParticles.push({
+      x: Math.random() * canvas.width,
+      y: Math.random() * canvas.height,
+      r: Math.random() * 1.5 + .3,
+      vx: (Math.random() - .5) * .3,
+      vy: (Math.random() - .5) * .3,
+      alpha: Math.random() * .5 + .1,
+      color: ['#00aaff','#00ff88','#0044aa','#002255'][Math.floor(Math.random()*4)]
+    });
+  }
+}
+
+// Streams de dados (chuva de caracteres)
+function initDataStreams() {
+  dataStreams = [];
+  const cols = Math.floor(canvas.width / 18);
+  for (let i = 0; i < cols; i++) {
+    if (Math.random() > 0.6) continue;
+    dataStreams.push({
+      x: i * 18 + 9,
+      y: Math.random() * canvas.height,
+      speed: Math.random() * 1.5 + .5,
+      chars: [],
+      len: Math.floor(Math.random() * 12) + 4,
+      alpha: Math.random() * .18 + .04
+    });
+  }
+}
+
+const DATA_CHARS = 'ACPNL₹$%0123456789ABCDEFR±∑∂∆';
+function drawBg() {
+  ctx2.clearRect(0, 0, canvas.width, canvas.height);
+
+  // Gradiente de fundo
+  const grad = ctx2.createRadialGradient(
+    canvas.width*.5, canvas.height*.4, 0,
+    canvas.width*.5, canvas.height*.5, canvas.width*.7
+  );
+  grad.addColorStop(0, '#001428');
+  grad.addColorStop(.5, '#000a18');
+  grad.addColorStop(1, '#000508');
+  ctx2.fillStyle = grad;
+  ctx2.fillRect(0, 0, canvas.width, canvas.height);
+
+  // Grid de chão
+  const gh = canvas.height * .45;
+  ctx2.save();
+  ctx2.globalAlpha = .06;
+  ctx2.strokeStyle = '#00aaff';
+  ctx2.lineWidth = .5;
+  for (let x = 0; x < canvas.width; x += 50) {
+    ctx2.beginPath();
+    ctx2.moveTo(x, canvas.height * .55);
+    ctx2.lineTo(canvas.width * .5, canvas.height);
+    ctx2.stroke();
+  }
+  for (let y = 0; y < 12; y++) {
+    const yp = canvas.height * .55 + y * 20;
+    ctx2.beginPath(); ctx2.moveTo(0, yp); ctx2.lineTo(canvas.width, yp); ctx2.stroke();
+  }
+  ctx2.restore();
+
+  // Streams de dados
+  ctx2.font = '11px Courier New';
+  dataStreams.forEach(s => {
+    s.y += s.speed;
+    if (s.y > canvas.height + s.len * 14) s.y = -s.len * 14;
+    for (let i = 0; i < s.len; i++) {
+      const py = s.y - i * 14;
+      if (py < 0 || py > canvas.height) continue;
+      const fade = 1 - i / s.len;
+      ctx2.globalAlpha = s.alpha * fade * (i === 0 ? 2 : 1);
+      ctx2.fillStyle = i === 0 ? '#aaffee' : '#00aaff';
+      const c = DATA_CHARS[Math.floor(Math.random() * DATA_CHARS.length)];
+      ctx2.fillText(c, s.x, py);
+    }
+  });
+  ctx2.globalAlpha = 1;
+
+  // Partículas flutuantes
+  bgParticles.forEach(p => {
+    p.x += p.vx; p.y += p.vy;
+    if (p.x < 0) p.x = canvas.width;
+    if (p.x > canvas.width) p.x = 0;
+    if (p.y < 0) p.y = canvas.height;
+    if (p.y > canvas.height) p.y = 0;
+    ctx2.beginPath();
+    ctx2.arc(p.x, p.y, p.r, 0, Math.PI * 2);
+    ctx2.fillStyle = p.color;
+    ctx2.globalAlpha = p.alpha * (.7 + .3 * Math.sin(bgTime * .02 + p.x));
+    ctx2.fill();
+  });
+  ctx2.globalAlpha = 1;
+
+  // Pulso central
+  const pulse = .5 + .5 * Math.sin(bgTime * .03);
+  const pg = ctx2.createRadialGradient(
+    canvas.width*.5, canvas.height*.4, 0,
+    canvas.width*.5, canvas.height*.4, canvas.width*.3
+  );
+  pg.addColorStop(0, `rgba(0,100,180,${.04 * pulse})`);
+  pg.addColorStop(1, 'transparent');
+  ctx2.fillStyle = pg;
+  ctx2.fillRect(0, 0, canvas.width, canvas.height);
+
+  bgTime++;
+  requestAnimationFrame(drawBg);
+}
+initBgParticles();
+initDataStreams();
+drawBg();
+
+/* ══════════════════════════════════════════════
+   JOGO
+══════════════════════════════════════════════ */
+const CARD_W = 205, CARD_H = 128;
+const SPAWN_INTERVAL = 3400;
+const FALL_DURATION_START = 15000;
+const FALL_DURATION_MIN = 7000;
+
+let est = {};
+
+function fmt(v) {
+  return (v < 0 ? '− R$ ' : 'R$ ') + Math.abs(v).toLocaleString('pt-BR',{minimumFractionDigits:2});
+}
+function shuffle(a) { return [...a].sort(() => Math.random() - .5); }
+
+function iniciar() {
+  document.getElementById('resultado').innerHTML = '';
+  document.getElementById('overlay').style.display = 'none';
+  document.querySelectorAll('.card').forEach(c => c.remove());
+  document.getElementById('screen-alert').classList.remove('show');
+
+  est = {
+    acertos:0, perdidos:0, pontos:0, vidas:3, timer:180,
+    fila: shuffle([...ITENS, ...shuffle(ITENS)]),
+    contagem:{ac:0,anc:0,pc:0,pnc:0,pl:0},
+    cards:[], spawnTimer:null, gameLoop:null, clockTimer:null,
+    elapsed:0, rodando:true
+  };
+
+  document.getElementById('timer-bar').style.width = '100%';
+  document.getElementById('timer-bar').style.background = 'linear-gradient(90deg,#00ddff,#00ff88)';
+
+  atualizarStats();
+  renderFila();
+  document.getElementById('zona-hint').style.display = 'none';
+
+  // Inicia áudio (precisa de gesto do usuário — já temos o clique)
+  try { startMusic(); } catch(e) {}
+
+  let last = performance.now();
+  function loop(now) {
+    if (!est.rodando) return;
+    const dt = now - last; last = now;
+    tickCards(dt);
+    est.gameLoop = requestAnimationFrame(loop);
+  }
+  est.gameLoop = requestAnimationFrame(loop);
+
+  spawnCard();
+  est.spawnTimer = setInterval(() => { if (est.rodando) spawnCard(); }, SPAWN_INTERVAL);
+  est.clockTimer = setInterval(tickClock, 1000);
+}
+
+function tickClock() {
+  est.timer--; est.elapsed++;
+  const m = Math.floor(est.timer / 60);
+  const s = String(est.timer % 60).padStart(2,'0');
+  const tv = document.getElementById('tv');
+  tv.textContent = m + ':' + s;
+  tv.className = est.timer <= 30 ? 'val urgente' : 'val';
+
+  // timer bar
+  const pct = est.timer / 180 * 100;
+  const bar = document.getElementById('timer-bar');
+  bar.style.width = pct + '%';
+  if (est.timer <= 30) {
+    bar.style.background = 'linear-gradient(90deg,#ff4444,#ffaa44)';
+    document.getElementById('screen-alert').classList.add('show');
+  }
+  if (est.timer <= 0) fimDeJogo('tempo');
+}
+
+function getFallDuration() {
+  const prog = Math.min(1, est.elapsed / 120);
+  return FALL_DURATION_START - prog * (FALL_DURATION_START - FALL_DURATION_MIN);
+}
+
+function spawnCard() {
+  if (!est.rodando) return;
+  if (est.fila.length === 0) est.fila = shuffle([...ITENS, ...shuffle(ITENS)]);
+  const item = est.fila.shift();
+  renderFila();
+
+  const zona = document.getElementById('zona');
+  const zw = zona.offsetWidth || 500;
+
+  const card = document.createElement('div');
+  card.className = 'card';
+  card.innerHTML = `
+    <div class="card-trail"></div>
+    <div class="ctipo">Nordeste Distribuidora — classifique</div>
+    <div class="cdesc">${item.desc}</div>
+    <div class="cval ${item.val < 0 ? 'neg' : 'pos'}">${fmt(item.val)}</div>
+    <div class="speed-bar"></div>`;
+
+  const startX = Math.max(10, Math.min(zw - CARD_W - 10, Math.random() * (zw - CARD_W)));
+  card.style.left = startX + 'px';
+  card.style.top = (-CARD_H) + 'px';
+  card.style.position = 'absolute';
+  zona.appendChild(card);
+
+  // Animação de entrada
+  card.style.opacity = '0';
+  card.style.transform = 'scale(.85)';
+  card.style.transition = 'opacity .25s, transform .25s';
+  setTimeout(() => {
+    card.style.opacity = '1';
+    card.style.transform = 'scale(1)';
+    setTimeout(() => card.style.transition = '', 300);
+  }, 20);
+
+  sfxSpawn();
+
+  const zh = zona.offsetHeight || 400;
+  const cs = {
+    el: card, item,
+    top: -CARD_H, left: startX,
+    speed: (zh + CARD_H) / (getFallDuration() / 1000),
+    dragging: false, classified: false,
+    dragOffX:0, dragOffY:0,
+    dangerBeep: false
+  };
+  est.cards.push(cs);
+
+  card.addEventListener('mousedown', e => startDrag(e, cs, e.clientX, e.clientY));
+  card.addEventListener('touchstart', e => {
+    const t = e.touches[0];
+    startDrag(e, cs, t.clientX, t.clientY);
+  }, {passive:false});
+}
+
+function startDrag(e, cs, cx, cy) {
+  if (cs.classified) return;
+  e.preventDefault();
+  const rect = cs.el.getBoundingClientRect();
+  cs.dragging = true;
+  cs.dragOffX = cx - rect.left;
+  cs.dragOffY = cy - rect.top;
+  cs.el.classList.add('dragging');
+  cs.el.style.zIndex = 100;
+  cs.el.style.transition = '';
+
+  const zona = document.getElementById('zona');
+
+  function onMove(ex, ey) {
+    if (!cs.dragging) return;
+    const zRect = zona.getBoundingClientRect();
+    cs.left = ex - zRect.left - cs.dragOffX;
+    cs.top  = ey - zRect.top  - cs.dragOffY;
+    cs.el.style.left = cs.left + 'px';
+    cs.el.style.top  = cs.top  + 'px';
+    ['c-ac','c-anc','c-pc','c-pnc','c-pl'].forEach(id => {
+      const col = document.getElementById(id);
+      const cr = col.getBoundingClientRect();
+      col.classList.toggle('over', ex>=cr.left && ex<=cr.right && ey>=cr.top && ey<=cr.bottom);
+    });
+  }
+
+  function onEnd(ex, ey) {
+    if (!cs.dragging) return;
+    cs.dragging = false;
+    cs.el.classList.remove('dragging');
+    cs.el.style.zIndex = 10;
+    let dropped = null;
+    ['c-ac','c-anc','c-pc','c-pnc','c-pl'].forEach(id => {
+      const col = document.getElementById(id);
+      const cr = col.getBoundingClientRect();
+      col.classList.remove('over');
+      if (ex>=cr.left && ex<=cr.right && ey>=cr.top && ey<=cr.bottom)
+        dropped = id.replace('c-','');
+    });
+    if (dropped) classificar(cs, dropped);
+  }
+
+  const mm = e => onMove(e.clientX, e.clientY);
+  const mu = e => { onEnd(e.clientX, e.clientY); document.removeEventListener('mousemove',mm); document.removeEventListener('mouseup',mu); };
+  document.addEventListener('mousemove', mm);
+  document.addEventListener('mouseup', mu);
+
+  const tm = e => { e.preventDefault(); const t=e.touches[0]; onMove(t.clientX,t.clientY); };
+  const tu = e => { const t=e.changedTouches[0]; onEnd(t.clientX,t.clientY); document.removeEventListener('touchmove',tm); document.removeEventListener('touchend',tu); };
+  document.addEventListener('touchmove', tm, {passive:false});
+  document.addEventListener('touchend', tu);
+}
+
+function classificar(cs, grupo) {
+  if (cs.classified) return;
+  cs.classified = true;
+  const rect = cs.el.getBoundingClientRect();
+  const cx = rect.left + rect.width/2;
+  const cy = rect.top + rect.height/2;
+
+  if (grupo === cs.item.grupo) {
+    sfxCorrect();
+    flashScreen('#00ff8822');
+    burstParticles(cx, cy, CORES_COL[cs.item.grupo]);
+    mostrarFb('✓ CORRETO +15 pts','ok');
+    est.acertos++; est.pontos+=15; est.contagem[cs.item.grupo]++;
+  } else {
+    sfxError();
+    flashScreen('#ff444433');
+    mostrarFb('✗ ERRO — ' + NOMES[cs.item.grupo],'err');
+    est.vidas--;
+    shakeHUD();
+  }
+
+  cs.el.style.transition = 'opacity .25s, transform .25s';
+  cs.el.style.opacity = '0';
+  cs.el.style.transform = grupo === cs.item.grupo ? 'scale(1.15) translateY(-10px)' : 'scale(.8) rotate(-5deg)';
+  setTimeout(() => { if(cs.el.parentNode) cs.el.parentNode.removeChild(cs.el); }, 280);
+  est.cards = est.cards.filter(c => c !== cs);
+
+  atualizarStats();
+  if (est.vidas <= 0) setTimeout(() => fimDeJogo('vidas'), 600);
+}
+
+function tickCards(dt) {
+  const zona = document.getElementById('zona');
+  if (!zona) return;
+  const zh = zona.offsetHeight || 400;
+  const dtS = dt / 1000;
+
+  for (let i = est.cards.length-1; i >= 0; i--) {
+    const cs = est.cards[i];
+    if (cs.classified || cs.dragging) continue;
+
+    cs.top += cs.speed * dtS;
+    cs.el.style.top = cs.top + 'px';
+
+    const pct = Math.min(1, (cs.top + CARD_H) / zh);
+
+    // barra de perigo colorida
+    const sb = cs.el.querySelector('.speed-bar');
+    if (sb) {
+      const r = Math.floor(pct * 255);
+      const g2 = Math.floor((1 - pct) * 180);
+      sb.style.background = `rgba(${r},${g2},80,0.7)`;
+    }
+
+    // efeito danger no card
+    if (pct > .75 && !cs.el.classList.contains('danger')) {
+      cs.el.classList.add('danger');
+    }
+
+    // beep de perigo
+    if (pct > .85 && !cs.dangerBeep) {
+      cs.dangerBeep = true;
+      sfxDanger();
+    }
+
+    // saiu pela base
+    if (cs.top > zh + 10) {
+      cs.classified = true;
+      sfxMiss();
+      flashScreen('#ffaa4422');
+      mostrarFb('⚠ ITEM PERDIDO −1 vida','miss');
+      est.perdidos++; est.vidas--;
+      if (cs.el.parentNode) cs.el.parentNode.removeChild(cs.el);
+      est.cards.splice(i,1);
+      atualizarStats();
+      if (est.vidas <= 0) { fimDeJogo('vidas'); return; }
+    }
+  }
+}
+
+/* ── EFEITOS VISUAIS ── */
+function flashScreen(color) {
+  const f = document.getElementById('flash');
+  f.style.background = color;
+  f.style.opacity = '1';
+  setTimeout(() => f.style.opacity = '0', 100);
+}
+
+function shakeHUD() {
+  const hdr = document.getElementById('hdr');
+  hdr.style.transform = 'translateX(-4px)';
+  setTimeout(() => hdr.style.transform = 'translateX(4px)', 60);
+  setTimeout(() => hdr.style.transform = 'translateX(-2px)', 120);
+  setTimeout(() => hdr.style.transform = '', 180);
+}
+
+function burstParticles(cx, cy, color) {
+  for (let i = 0; i < 14; i++) {
+    const p = document.createElement('div');
+    p.className = 'burst-particle';
+    const angle = (i / 14) * Math.PI * 2;
+    const dist = 60 + Math.random() * 60;
+    const tx = Math.cos(angle) * dist;
+    const ty = Math.sin(angle) * dist;
+    p.style.cssText = `left:${cx-3}px;top:${cy-3}px;background:${color};
+      --tx:${tx}px;--ty:${ty}px;
+      animation-duration:${.4+Math.random()*.3}s;
+      width:${4+Math.random()*4}px;height:${4+Math.random()*4}px;`;
+    document.body.appendChild(p);
+    setTimeout(() => p.remove(), 800);
+  }
+}
+
+/* ── STATS ── */
+function atualizarStats() {
+  document.getElementById('sv').textContent = est.acertos;
+  document.getElementById('perdidosv').textContent = est.perdidos;
+  document.getElementById('pv').textContent = est.pontos;
+  document.getElementById('vv').textContent =
+    '❤'.repeat(Math.max(0,est.vidas)) + '♡'.repeat(Math.max(0,3-est.vidas));
+  ['ac','anc','pc','pnc','pl'].forEach(g => {
+    document.getElementById('t-'+g).textContent = est.contagem[g];
+  });
+}
+
+function renderFila() {
+  const f = document.getElementById('fila'); f.innerHTML='';
+  est.fila.slice(0,8).forEach(t => {
+    const d = document.createElement('div'); d.className='mini';
+    d.innerHTML=`<div class="mv">${fmt(t.val)}</div><div class="md">${t.desc.substring(0,34)}</div>`;
+    f.appendChild(d);
+  });
+}
+
+function mostrarFb(msg, tipo) {
+  const fb = document.getElementById('feedback');
+  fb.innerHTML = msg.replace(/\n/g,'<br>');
+  fb.className = 'show ' + tipo;
+  clearTimeout(fb._t);
+  fb._t = setTimeout(() => fb.className='', 1300);
+}
+
+/* ── FIM DE JOGO ── */
+function fimDeJogo(motivo) {
+  if (!est.rodando) return;
+  est.rodando = false;
+  cancelAnimationFrame(est.gameLoop);
+  clearInterval(est.spawnTimer);
+  clearInterval(est.clockTimer);
+  stopMusic();
+  document.getElementById('tv').className = 'val';
+  document.getElementById('screen-alert').classList.remove('show');
+  document.querySelectorAll('.card').forEach(c => c.remove());
+  est.cards = [];
+
+  document.getElementById('overlay').style.display = 'flex';
+  const msgs = {tempo:'⏱ Tempo esgotado!', vidas:'💸 Sem vidas restantes!'};
+  const erros = 3 - est.vidas;
+  const total = est.acertos + erros + est.perdidos;
+  const pct = total > 0 ? Math.round(est.acertos/total*100) : 0;
+
+  document.getElementById('resultado').innerHTML = `
+    <div style="margin-top:8px;font-size:12px;color:#3a6a8a">${msgs[motivo]}</div>
+    <div style="margin-top:5px">Pontuação final: <strong>${est.pontos} pts</strong></div>
+    <div class="det">
+      ${est.acertos} acertos · ${erros} erros · ${est.perdidos} perdidos · ${pct}% aproveitamento<br>
+      AC:${est.contagem.ac} · ANC:${est.contagem.anc} · PC:${est.contagem.pc} · PNC:${est.contagem.pnc} · PL:${est.contagem.pl}
+    </div>`;
+  document.getElementById('btn-start').textContent = '▶ NOVA RODADA';
+  document.getElementById('zona-hint').style.display = '';
+}
+
+['c-ac','c-anc','c-pc','c-pnc','c-pl'].forEach(id => {
+  document.getElementById(id).addEventListener('dragover', e => e.preventDefault());
+});
+</script>
+</body>
+</html>
